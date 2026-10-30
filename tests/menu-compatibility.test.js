@@ -30,7 +30,7 @@ function harness(tree) {
     recordVisit: (id, query) => visits.push({ id, query }),
     summonPlugin: (id, payload) => summons.push({ id, payload: JSON.parse(payload) })
   }
-  const context = vm.createContext({ backend, menuSource: { tree }, OmarchyMenu })
+  const context = vm.createContext({ backend, menuSource: { tree }, OmarchyMenu, RootSearch })
   backend.openMenu = backendFunction("openMenu", "item", context)
   const perform = backendFunction("performAction", "data", context)
   return { summons, visits, open: id => JSON.parse(JSON.stringify(perform({ id }))) }

@@ -467,7 +467,7 @@ Full verbatim catalog: `reference/04-frontend-features.md §1 + Appendix A/B/C`.
 | **Screenshots** (`screenshots`) | Search Screenshots (grid, OCR text search), Paste Latest Screenshot | P2 | Watch `$(xdg-user-dir PICTURES)/Screenshots` + configured dirs; OCR via tesseract (`leptess`) into FTS |
 | **Calendar** (`calendar`) | My Schedule, Create Event, upcoming events in root (with join-meeting link detection) | P2 | Evolution Data Server D-Bus (covers GNOME Online Accounts) or read `khal`/vdirsyncer `.ics` dirs; KDE Akonadi optional |
 | **Contacts** (`contacts`) | Search Contacts | P2 | EDS / CardDAV / vdirsyncer `.vcf` |
-| **Dictionary** (`dictionary`) | Define Word | P2 | `dictd` (`dict` protocol) or offline Wiktionary (kaikki.org JSON) |
+| **Dictionary** (`dictionary`) | Define Word | P2 | [D] Offline [ECDICT](https://github.com/skywind3000/ECDICT) (MIT) SQLite built by `oma-cast dict install`; root-search section plus a scrollable definition panel. No `dictd` and no network lookup |
 | **Translator** (`translator`) | Translate, inline "Translate to X", custom translate commands | P2 | Raycast's is a cloud/AI service. Use a pluggable provider: **LibreTranslate** (self-hosted) or **Argos Translate** (offline) |
 | **Dictation** (`dictation`) | Dictate, Get Last Transcription, Vocabulary, History | P2 (non-AI path only) | Local **whisper.cpp** via PipeWire capture, then paste. Skip AI styles |
 | **Developer** (`developer`) | Import Extension, Create Extension, Manage Extensions, Extension Diagnostics; prefs: auto reload on save, keep window visible | P1 | §9.8 |

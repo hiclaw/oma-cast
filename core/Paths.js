@@ -27,6 +27,7 @@ function resolve(env) {
     scriptCommands: config + "/script-commands",
     data: data,
     db: data + "/db",
+    dict: data + "/dict",
     extensions: data + "/extensions",
     extensionSupport: data + "/extension-support",
     clipboard: data + "/clipboard",

@@ -249,6 +249,9 @@ function fallbackRows(query) {
 // Calculator.evaluate() result. Not a stored candidate: its actions re-run
 // the query.
 var CALCULATOR_ID = "calculator:result"
+// Same id as core/Dictionary.js ID, which builds the row. Declared here so
+// Backend can dispatch it without importing the dictionary module.
+var DICTIONARY_ID = "dictionary:result"
 
 function calculatorCandidate(calc) {
   return {
@@ -318,9 +321,16 @@ function rootSections(candidates, query, ctx, deps) {
   if (q) {
     var searchable = decorated.filter(function(c) { return c.rootSearch.when !== "empty" })
     var results = deps.Ranker.rank(searchable, q, opts)
+    var exact = results.some(function(r) {
+      var c = r.candidate
+      return (c.type === "application" || c.type === "command") && String(c.title || "").toLowerCase() === q.toLowerCase()
+    })
     var sections = []
     if (ctx.calculation && !filtered) sections.push({ id: "calculator", title: "Calculator", rows: [{ candidate: calculatorCandidate(ctx.calculation), record: null }] })
+    if (ctx.dictionaryCandidate && !filtered && !exact) sections.push({ id: "dictionary", title: "Dictionary", rows: [{ candidate: ctx.dictionaryCandidate, record: null }] })
     if (results.length > 0) sections.push({ id: "results", title: "Results", rows: results })
+    // An exact app or command wins Enter; its dictionary row follows the list.
+    if (ctx.dictionaryCandidate && !filtered && exact) sections.push({ id: "dictionary", title: "Dictionary", rows: [{ candidate: ctx.dictionaryCandidate, record: null }] })
     if (!filtered) sections.push({ id: "fallback-commands", title: "Use “" + q + "” with…", rows: fallbackRows(q) })
     return sections
   }
@@ -364,6 +374,14 @@ function submenuSections(candidates, menuId, query, ctx, deps) {
 }
 
 function actionsFor(candidate) {
+  if (candidate.kind === "dictionary") {
+    return [
+      { id: "open-definition", title: "Open Definition", shortcut: "↵", section: "primary", icon: "" },
+      { id: "copy-translation", title: "Copy Translation", shortcut: "Ctrl ↵", section: "primary", icon: "" },
+      { id: "paste-translation", title: "Paste Translation", shortcut: "Ctrl Shift ↵", section: "primary", icon: "" },
+      { id: "copy-word", title: "Copy Word", shortcut: "", section: "copy", icon: "" }
+    ]
+  }
   if (candidate.kind === "calculator" || candidate.kind === "calculator-history") {
     // ↵ copies, Ctrl ↵ pastes (SPEC §8 Calculator) [O]; delete keys are
     // the Windows `clear` shortcuts (ref 04 §2.8).
@@ -522,6 +540,7 @@ if (typeof module !== "undefined") {
     menuCandidates: menuCandidates,
     builtinCandidate: builtinCandidate,
     CALCULATOR_ID: CALCULATOR_ID,
+    DICTIONARY_ID: DICTIONARY_ID,
     calculatorCandidate: calculatorCandidate,
     historyCandidate: historyCandidate,
     historySections: historySections,

@@ -61,6 +61,7 @@ omarchy plugin add https://github.com/typecraft-dev/oma-cast --enable
 ~/.config/omarchy/plugins/typecraft.omacast/bin/omacast install   # link the omacast CLI into ~/.local/bin
 omacast setup hyprland                                              # bind Alt+Space
 omacast doctor                                                      # check everything is wired up
+omacast dict install                                                # optional: offline English–Chinese dictionary
 ```
 
 Press **Alt+Space**. Super+Space stays the Omarchy menu.
@@ -211,6 +212,28 @@ monitor-input-cycle "$1" && echo "Switching display"
 - `needsConfirmation` asks first, and `currentDirectoryPath` sets the folder the script runs in.
 - The folder is rescanned each time the launcher opens. Scripts need `chmod +x` and a shebang.
 
+## Offline English–Chinese dictionary
+
+Type an English word or phrase in the root search. A **Dictionary** section appears above Results.
+
+```sh
+omacast dict install          # one-time 63 MB download, builds an 89 MB SQLite database
+omacast dict status
+omacast dict install --force  # rebuild from the pinned snapshot
+omacast dict remove
+```
+
+`↵` opens the full entry: phonetics, Chinese and English senses, word forms, exam tags, frequency and
+Collins/Oxford marks. Inside the panel `↵` copies the translation, `Ctrl+↵` pastes it, `Esc` closes,
+and `↑`/`↓`/`PageUp`/`PageDown` scroll. On the row, `Ctrl+↵` copies the translation and
+`Ctrl+Shift+↵` pastes it without opening the panel.
+
+The database is built locally from [ECDICT](https://github.com/skywind3000/ECDICT) (MIT), pinned by commit
+and SHA-256 in `bin/omacast`. Lookups run through the local `sqlite3` binary against
+`~/.local/share/omacast/dict/ecdict.db`; no query, account or API key leaves the machine. Its only
+network request is the one-time download. If the database is absent, the section stays hidden and search
+works as before.
+
 ## Keyboard
 
 | Key | Does |
@@ -290,6 +313,7 @@ omacast call <method> [json]    # call any backend method; omacast call system.i
 omacast doctor                  # checks the shell, IPC, the backend, QML errors in the shell log, and the hotkey
 omacast setup hyprland [--yes]
 omacast build-search            # build the optional search helper (needs cargo)
+omacast dict install            # offline English–Chinese dictionary
 omacast install | uninstall
 ```
 

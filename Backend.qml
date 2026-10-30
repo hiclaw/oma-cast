@@ -17,6 +17,7 @@ import "core/ClipboardHistory.js" as ClipboardHistory
 import "core/Themes.js" as Themes
 import "core/Emoji.js" as Emoji
 import "core/ScriptCommands.js" as ScriptCommands
+import "core/Dictionary.js" as Dict
 import "services"
 
 Item {
@@ -47,6 +48,9 @@ Item {
   // Bumped when exchange rates or zone offsets arrive, so an open
   // calculator row re-evaluates.
   readonly property int calculatorRevision: (calculatorData.rates ? 1 : 0) + calculatorData.ratesFetchedAt + calculatorData.zonesAt
+  // Bumped when a dictionary lookup lands, so the open root search shows it.
+  readonly property int dictionaryRevision: dictionary.revision
+  readonly property bool dictionaryHit: dictionary.entry !== null
 
   signal notification(string method, var data)
 
@@ -59,6 +63,8 @@ Item {
     nativeSearch.cancel()
     var query = String(data && data.query || "").trim()
     var view = data && data.view
+    var atRoot = !view || view.kind === "root"
+    dictionary.setQuery(query, atRoot, String(data && data.filter || "all"))
     if (query && view && view.kind === "emoji") {
       emojiSearch.search(Ranker.transliterate(query.toLowerCase()), "medium", function(matches) {
         callback(backend.callSync("rootSearch.search", Object.assign({}, data, { fleaHits: matches })))
@@ -179,6 +185,34 @@ Item {
       backend.log("error", "calculator", "evaluating failed: " + e, { query: query })
       return null
     }
+  }
+
+  // ------------------------------------------------------------ dictionary
+
+  function dictionaryCandidate(query) {
+    var entry = dictionary.entryFor(query)
+    return entry ? Dict.candidate(entry) : null
+  }
+
+  function dictionaryAction(action, query) {
+    var entry = dictionary.entryFor(query)
+    if (!entry) throw new Error("Dictionary entry is no longer available")
+    var info = Dict.definition(entry)
+    switch (action) {
+      case "open":
+      case "open-definition":
+        return { definition: info }
+      case "copy-translation":
+        clipboard.copy(info.translation || info.copy)
+        return { close: true, hud: "Copied to Clipboard" }
+      case "paste-translation":
+        clipboard.paste(info.translation || info.copy)
+        return { close: true }
+      case "copy-word":
+        clipboard.copy(info.word)
+        return { close: true, hud: "Copied to Clipboard" }
+    }
+    throw new Error("Unknown action " + action)
   }
 
   function saveCalculation(entry) {
@@ -483,6 +517,7 @@ Item {
     var id = String(data && data.id || "")
     var action = String(data && data.action || "open")
     var query = String(data && data.query || "").trim()
+    if (id === RootSearch.DICTIONARY_ID) return backend.dictionaryAction(action, query)
     var candidate = backend.decorated(id)
     if (!candidate) throw new Error("Unknown command " + id)
 
@@ -672,7 +707,10 @@ Item {
         else if (view && view.kind === "calculator-history") sections = RootSearch.historySections(calculatorStore.doc.history, query, ctx.nowMs, Calculator.filterHistory)
         else {
           ctx.filter = String(data && data.filter || "all")
-          if (query.trim() && ctx.filter === "all") ctx.calculation = backend.calculate(query)
+          if (query.trim() && ctx.filter === "all") {
+            ctx.calculation = backend.calculate(query)
+            ctx.dictionaryCandidate = backend.dictionaryCandidate(query)
+          }
           sections = RootSearch.rootSections(backend.candidates, query, ctx, backend.deps)
         }
         if (view && view.kind === "emoji") return sections
@@ -683,6 +721,7 @@ Item {
       getActions: function(data) {
         var rowId = String(data && data.id || "")
         if (rowId === RootSearch.CALCULATOR_ID) return RootSearch.actionsFor({ kind: "calculator" })
+        if (rowId === RootSearch.DICTIONARY_ID) return RootSearch.actionsFor({ kind: "dictionary" })
         if (rowId.indexOf("calculator-history:") === 0) return RootSearch.actionsFor({ kind: "calculator-history" })
         if (rowId.indexOf("theme:") === 0) {
           var shown = backend.themeEntry(rowId)
@@ -710,6 +749,10 @@ Item {
         if (rowId === RootSearch.CALCULATOR_ID) {
           var calc = backend.calculate(String(data.query || ""))
           return calc ? RootSearch.aboutFor(RootSearch.calculatorCandidate(calc), nowMs) : []
+        }
+        if (rowId === RootSearch.DICTIONARY_ID) {
+          var dictionaryEntry = dictionary.entryFor(String(data.query || ""))
+          return dictionaryEntry ? Dict.definition(dictionaryEntry).rows : []
         }
         if (rowId.indexOf("calculator-history:") === 0) {
           var entry = backend.historyEntry(rowId)
@@ -878,6 +921,7 @@ Item {
 
   // Clipboard text goes over stdin, never argv (other users can read argv).
   function copyText(text) { clipboard.copy(text) }
+  function pasteText(text) { clipboard.paste(text) }
 
   ClipboardWriter {
     id: clipboard
@@ -995,6 +1039,12 @@ Item {
     cacheDir: backend.directoriesReady ? backend.paths.cache : ""
     ratesEnabled: backend.config.currencyRates
     onMessage: function(level, text, metadata) { backend.log(level, "calculator", text, metadata) }
+  }
+
+  Dictionary {
+    id: dictionary
+    dbPath: backend.paths.dict + "/ecdict.db"
+    onMessage: function(level, text) { backend.log(level, "dictionary", text) }
   }
 
   readonly property int dataRevision: candidatesRevision + (settingsStore.loaded ? 1 : 0) + (frecencyStore.loaded ? 1 : 0)

@@ -149,6 +149,9 @@ PanelWindow {
   property bool aboutOpen: false
   property var aboutRows: []
   property var alert: null
+  // Dictionary detail (↵ on the Dictionary row).
+  property bool definitionOpen: false
+  property var definition: null
 
   // Inline argument pills for the selected command: argFocus -1 is the
   // search field, 0.. an argument.
@@ -207,6 +210,8 @@ PanelWindow {
     window.dropdownOpen = false
     window.toastPanelOpen = false
     window.aboutOpen = false
+    window.definitionOpen = false
+    window.definition = null
     window.alert = null
   }
 
@@ -527,6 +532,7 @@ PanelWindow {
     if (!r.ok) { window.showToast("failure", r.error); return }
     var outcome = r.data || {}
     if (outcome.confirm) { window.alert = { spec: outcome.confirm, payload: payload }; return }
+    if (outcome.definition) { window.definition = outcome.definition; window.definitionOpen = true; return }
     if (outcome.push) { window.push(outcome.push); return }
     if (outcome.close) {
       if (outcome.hud) window.hud(outcome.hud)
@@ -734,6 +740,45 @@ PanelWindow {
     window.backend.callSync("settings.updateGeneralSettings", { uiZoom: z })
   }
 
+  function closeDefinition() {
+    window.definitionOpen = false
+    window.definition = null
+  }
+
+  function scrollDefinition(delta) {
+    if (definitionPanel.item) definitionPanel.item.scrollBy(window.px(delta))
+  }
+
+  function copyDefinition(text, message) {
+    if (!text) return
+    window.backend.copyText(String(text))
+    window.showToast("success", message || "Copied to Clipboard")
+  }
+
+  function pasteDefinition() {
+    if (!window.definition) return
+    var text = window.definition.translation || window.definition.copy
+    if (!text) return
+    window.backend.pasteText(text)
+    window.dismissRequested()
+  }
+
+  function handleDefinitionKey(ctrl, shift, key, enter) {
+    if (key === Qt.Key_Escape) { window.closeDefinition(); return }
+    if (key === Qt.Key_Up) { window.scrollDefinition(-48); return }
+    if (key === Qt.Key_Down) { window.scrollDefinition(48); return }
+    if (key === Qt.Key_PageUp) { window.scrollDefinition(-240); return }
+    if (key === Qt.Key_PageDown) { window.scrollDefinition(240); return }
+    if (key === Qt.Key_Home) { window.scrollDefinition(-2400); return }
+    if (key === Qt.Key_End) { window.scrollDefinition(2400); return }
+    if (ctrl && shift && key === Qt.Key_C) { window.copyDefinition(window.definition ? window.definition.word : "", "Copied Word"); return }
+    if (enter && ctrl) { window.pasteDefinition(); return }
+    if (enter) {
+      var text = window.definition ? (window.definition.translation || window.definition.copy) : ""
+      window.copyDefinition(text, "Copied Translation")
+    }
+  }
+
   function handleEscape(shift) {
     if (window.alert) { window.alert = null; return }
     if (window.aboutOpen) { window.aboutOpen = false; return }
@@ -796,6 +841,7 @@ PanelWindow {
       else if (enter) window.confirmAlert()
       return true
     }
+    if (window.definitionOpen) { window.handleDefinitionKey(ctrl, shift, key, enter); return true }
     if (key === Qt.Key_Escape) { window.handleEscape(shift); return true }
     if (ctrl && (key === Qt.Key_Plus || key === Qt.Key_Equal)) { window.setZoom(window.zoom + 0.1); return true }
     if (ctrl && key === Qt.Key_Minus) { window.setZoom(window.zoom - 0.1); return true }
@@ -895,6 +941,9 @@ PanelWindow {
       window.clipboardRevision++
       if (window.shown && window.splitView && !window.actionPanelOpen && !window.alert) window.rebuild(false)
     }
+    // A dictionary lookup landed: add its row to the open root search and
+    // select it, like the calculator row that is there from the first search.
+    function onDictionaryRevisionChanged() { if (window.shown && window.atRoot && window.rootFilter === "all" && !window.definitionOpen && !window.actionPanelOpen && window.query) window.rebuild(window.backend.dictionaryHit) }
   }
 
 
@@ -1279,6 +1328,7 @@ PanelWindow {
           anchors.verticalCenter: parent.verticalCenter
           textFormat: Text.PlainText
           text: window.toast ? window.toast.title : window.loadingVisible ? "Loading…"
+            : window.definitionOpen ? "Dictionary"
             : window.grid && window.selectedRow ? window.selectedRow.title : window.view.title
           color: window.look.foreground
           opacity: window.toast ? 0.9 : 0.6
@@ -1298,6 +1348,7 @@ PanelWindow {
 
       Row {
         id: footerActions
+        visible: !window.definitionOpen
         anchors.right: parent.right
         anchors.rightMargin: window.px(14)
         anchors.verticalCenter: parent.verticalCenter
@@ -1356,6 +1407,43 @@ PanelWindow {
           color: window.look.foreground
           zoom: window.zoom
         }
+      }
+
+      Row {
+        visible: window.definitionOpen
+        anchors.right: parent.right
+        anchors.rightMargin: window.px(14)
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: window.px(8)
+
+        Text {
+          anchors.verticalCenter: parent.verticalCenter
+          textFormat: Text.PlainText
+          text: "Copy"
+          color: window.look.foreground
+          font.family: window.look.fontFamily
+          font.pixelSize: Math.round(Style.font.bodySmall * window.zoom)
+        }
+        KeyHint { anchors.verticalCenter: parent.verticalCenter; keys: "↵"; color: window.look.foreground; zoom: window.zoom }
+        Text {
+          anchors.verticalCenter: parent.verticalCenter
+          textFormat: Text.PlainText
+          text: "Paste"
+          color: window.look.foreground
+          font.family: window.look.fontFamily
+          font.pixelSize: Math.round(Style.font.bodySmall * window.zoom)
+        }
+        KeyHint { anchors.verticalCenter: parent.verticalCenter; keys: "Ctrl ↵"; color: window.look.foreground; zoom: window.zoom }
+        Text {
+          anchors.verticalCenter: parent.verticalCenter
+          textFormat: Text.PlainText
+          text: "Close"
+          color: window.look.foreground
+          opacity: 0.7
+          font.family: window.look.fontFamily
+          font.pixelSize: Math.round(Style.font.bodySmall * window.zoom)
+        }
+        KeyHint { anchors.verticalCenter: parent.verticalCenter; keys: "Esc"; color: window.look.foreground; zoom: window.zoom }
       }
     }
 
@@ -1427,6 +1515,24 @@ PanelWindow {
         rows: window.aboutRows
         look: window.look
         zoom: window.zoom
+      }
+    }
+
+    Loader {
+      id: definitionPanel
+      active: window.definitionOpen && window.definition !== null
+      z: 15
+      anchors.right: parent.right
+      anchors.rightMargin: card.borderRight + window.px(10)
+      anchors.bottom: footer.top
+      anchors.bottomMargin: window.px(6)
+      sourceComponent: DefinitionPanel {
+        title: window.definition ? window.definition.title : ""
+        rows: window.definition ? window.definition.rows : []
+        look: window.look
+        zoom: window.zoom
+        maxHeight: Math.max(window.px(180), card.height - window.headerHeight - window.footerHeight - window.px(24))
+        maxWidth: card.width - window.px(24)
       }
     }
 

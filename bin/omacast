@@ -14,6 +14,17 @@ plugins_dir="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins"
 plugin_link="$plugins_dir/$PLUGIN_ID"
 hypr_dir="${XDG_CONFIG_HOME:-$HOME/.config}/hypr"
 cli_link="$HOME/.local/bin/omacast"
+data_dir="${XDG_DATA_HOME:-$HOME/.local/share}/omacast"
+cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/omacast"
+dict_dir="$data_dir/dict"
+dict_db="$dict_dir/ecdict.db"
+
+# ECDICT pinned by commit and checksum; the database is built locally so the
+# only network request is this one download.
+ECDICT_COMMIT="ab22ad36302cafc6349a050e2b60894855208055"
+ECDICT_SHA256="d1ecbdf9ee2b920afb6f430ca6b6bb9f559588cf0dff86e04bd255f9390843cc"
+ECDICT_URL="https://raw.githubusercontent.com/skywind3000/ECDICT/$ECDICT_COMMIT/ecdict.csv"
+ECDICT_LICENSE_URL="https://raw.githubusercontent.com/skywind3000/ECDICT/$ECDICT_COMMIT/LICENSE"
 
 # A marketplace install (`omarchy plugin add`) is this repo cloned straight into
 # the plugins dir. A development checkout lives elsewhere and is symlinked in.
@@ -44,6 +55,9 @@ Setup
   uninstall              Disable and remove the plugin, offering to remove the hotkey
   setup hyprland [--yes] Bind Alt+Space to the launcher in ~/.config/hypr/omacast.lua
   build-search           Build the optional flea-search helper (needs Rust/cargo)
+  dict install           Download ECDICT and build the offline English–Chinese database
+  dict status            Show whether the dictionary is installed
+  dict remove            Delete the local dictionary data
   doctor                 Check that the pieces are in place
 
 Development checkout
@@ -283,6 +297,111 @@ LUA
   hyprctl reload >/dev/null && echo "reloaded Hyprland; Alt+Space toggles omacast"
 }
 
+cmd_dict() {
+  local sub=${1:-status}
+  umask 077
+  move_legacy_dirs
+  case "$sub" in
+    install|update)
+      local force=0
+      [[ ${2:-} == --force || $sub == update ]] && force=1
+      command -v sqlite3 >/dev/null || die "sqlite3 is required to build the dictionary"
+      command -v curl >/dev/null || die "curl is required to download ECDICT"
+      command -v sha256sum >/dev/null || die "sha256sum is required to verify ECDICT"
+      if [[ -f $dict_db && $force -ne 1 ]]; then
+        echo "Dictionary already installed at $dict_db"
+        echo "Rebuild it with: omacast dict install --force"
+        return 0
+      fi
+      mkdir -p "$dict_dir" "$cache_dir" || die "could not create $dict_dir"
+      chmod go-rwx "$dict_dir" 2>/dev/null || true
+      local work csv license newdb sql entries
+      work=$(mktemp -d "$cache_dir/dict-build.XXXXXX") || die "could not create a build directory"
+      csv="$work/ecdict.csv"
+      license="$work/LICENSE"
+      sql="$work/build.sql"
+      newdb="$dict_dir/.ecdict-build.$$.db"
+      cleanup() { rm -rf "$work"; rm -f "$newdb"; }
+      echo "Downloading ECDICT $ECDICT_COMMIT (about 63 MB, one time)…"
+      curl -fL --retry 3 -o "$csv" "$ECDICT_URL" || { cleanup; die "ECDICT download failed"; }
+      curl -fL --retry 3 -o "$license" "$ECDICT_LICENSE_URL" || { cleanup; die "license download failed"; }
+      printf '%s  %s\n' "$ECDICT_SHA256" "$csv" | sha256sum -c - >/dev/null \
+        || { cleanup; die "ECDICT checksum mismatch; nothing was installed"; }
+      echo "Building the offline SQLite database (a few seconds)…"
+      cat > "$sql" <<SQL
+PRAGMA synchronous = OFF;
+PRAGMA temp_store = MEMORY;
+PRAGMA cache_size = -262144;
+.mode csv
+.import $csv raw
+CREATE TABLE entries AS
+  SELECT word, phonetic, definition, translation, pos,
+         CAST(NULLIF(collins, '') AS INTEGER) AS collins,
+         CAST(NULLIF(oxford, '') AS INTEGER) AS oxford,
+         tag,
+         CAST(NULLIF(bnc, '') AS INTEGER) AS bnc,
+         CAST(NULLIF(frq, '') AS INTEGER) AS frq,
+         exchange
+  FROM raw
+  WHERE word <> '' AND (translation <> '' OR definition <> '');
+DROP TABLE raw;
+CREATE INDEX entries_word ON entries(word COLLATE NOCASE);
+CREATE TABLE forms(form TEXT COLLATE NOCASE, entry INTEGER);
+INSERT INTO forms
+  SELECT DISTINCT substr(j.value, instr(j.value, ':') + 1), s.rowid
+  FROM entries s, json_each('["' || replace(s.exchange, '/', '","') || '"]') j
+  WHERE s.exchange <> '' AND instr(j.value, ':') > 0;
+CREATE INDEX forms_form ON forms(form COLLATE NOCASE);
+VACUUM;
+SQL
+      sqlite3 "$newdb" < "$sql" || { cleanup; die "database build failed; the old dictionary was left untouched"; }
+      entries=$(sqlite3 "$newdb" "SELECT count(*) FROM entries" 2>/dev/null) || { cleanup; die "new database is unreadable"; }
+      [[ $entries -ge 700000 ]] || { cleanup; die "new database has only $entries entries; refusing to replace the old one"; }
+      [[ $(sqlite3 "$newdb" "PRAGMA integrity_check") == ok ]] || { cleanup; die "new database failed its integrity check"; }
+      mv -f "$newdb" "$dict_db" || { cleanup; die "could not install the database"; }
+      cp -f "$license" "$dict_dir/LICENSE"
+      printf '{"source":"ECDICT","commit":"%s","sha256":"%s","license":"MIT","entries":%s,"builtAt":"%s"}\n' \
+        "$ECDICT_COMMIT" "$ECDICT_SHA256" "$entries" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$dict_dir/meta.json"
+      cleanup
+      echo "Installed $entries entries at $dict_db"
+      echo "Lookups are local; no query leaves this machine."
+      if [[ -n $(current_link) ]]; then "$self" reload >/dev/null 2>&1 || true; fi
+      ;;
+    status)
+      if [[ ! -f $dict_db ]]; then
+        echo "Dictionary: not installed"
+        echo "Run: omacast dict install"
+        return 0
+      fi
+      local entries size
+      entries=$(sqlite3 "$dict_db" "SELECT count(*) FROM entries" 2>/dev/null || echo "?")
+      size=$(du -h "$dict_db" | cut -f1)
+      echo "Dictionary: installed"
+      echo "  path:    $dict_db"
+      echo "  size:    $size"
+      echo "  entries: $entries"
+      if [[ -f $dict_dir/meta.json ]]; then sed -n '1p' "$dict_dir/meta.json"; fi
+      ;;
+    remove)
+      if [[ ! -e $dict_db && ! -d $dict_dir ]]; then
+        echo "Dictionary: not installed"
+        return 0
+      fi
+      if [[ ${2:-} != --yes ]]; then
+        printf 'Remove the local dictionary in %s? [y/N] ' "$dict_dir"
+        local reply
+        read -r reply
+        [[ $reply == [yY]* ]] || { echo "cancelled"; return 1; }
+      fi
+      rm -f "$dict_db" "$dict_dir/meta.json" "$dict_dir/LICENSE"
+      rmdir "$dict_dir" 2>/dev/null || true
+      echo "Dictionary removed. Run omacast dict install to rebuild it."
+      if [[ -n $(current_link) ]]; then "$self" reload >/dev/null 2>&1 || true; fi
+      ;;
+    *) die "usage: omacast dict install [--force] | status | remove [--yes]" ;;
+  esac
+}
+
 # QML errors the shell logged for the plugin dir as it's loaded now: everything
 # after the last "reloading: <name>" line. A missing import (ReferenceError)
 # leaves the window mapped but blank while IPC still answers, so the other
@@ -338,6 +457,16 @@ cmd_doctor() {
   else
     printf '  info  no flea-search helper; using the built-in matcher (build it with: omacast build-search)\n'
   fi
+  if command -v sqlite3 >/dev/null; then
+    printf '  ok    sqlite3 is installed (offline dictionary)\n'
+  else
+    printf '  info  sqlite3 missing; the offline dictionary needs it\n'
+  fi
+  if [[ -f $dict_db ]]; then
+    printf '  ok    dictionary database (%s entries)\n' "$(sqlite3 "$dict_db" 'SELECT count(*) FROM entries' 2>/dev/null || echo '?')"
+  else
+    printf '  info  no dictionary yet; run: omacast dict install\n'
+  fi
   local base
   for base in "${XDG_CONFIG_HOME:-$HOME/.config}" "${XDG_DATA_HOME:-$HOME/.local/share}" \
     "${XDG_CACHE_HOME:-$HOME/.cache}" "${XDG_STATE_HOME:-$HOME/.local/state}"; do
@@ -360,6 +489,7 @@ case "${1:-}" in
   call) need_shell; [[ -n ${2:-} ]] || die "usage: omacast call <method> [json]"; ipc call "$2" "${3:-}" ;;
   ping) need_shell; ipc ping ;;
   build-search) move_legacy_dirs; "$repo/bin/build-search" ;;
+  dict) cmd_dict "${2:-status}" "${3:-}" ;;
   install) cmd_install ;;
   uninstall) cmd_uninstall "${2:-}" ;;
   reload) cmd_reload ;;
