@@ -95,6 +95,8 @@ PanelWindow {
     foreground: Commons.Color.menu.text,
     accent: Commons.Color.menu.selectedText,
     selectedBackground: Commons.Color.menu.selectedBackground,
+    selectionFill: Util.alpha(Commons.Color.menu.selectedText, 0.10),
+    selectionBorder: Util.alpha(Commons.Color.menu.selectedText, 0.55),
     fontFamily: Style.font.menuFamily
   })
   readonly property var borderSpec: Border.surfaceSpec("menu", "border", Commons.Color.menu.border, Math.max(1, Style.space(2)))

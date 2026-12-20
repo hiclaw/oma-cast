@@ -78,7 +78,35 @@ Rectangle {
         anchors.bottom: parent.bottom
         height: panel.px(34)
         radius: Style.cornerRadius
-        color: index === panel.selectedIndex ? panel.look.selectedBackground : "transparent"
+        color: "transparent"
+        border.width: index === panel.selectedIndex ? 1 : 0
+        border.color: panel.look.selectionBorder || Util.alpha(panel.look.accent, 0.55)
+
+        Rectangle {
+          visible: index === panel.selectedIndex
+          anchors.fill: parent
+          radius: parent.radius
+          color: panel.look.selectedBackground
+        }
+
+        Rectangle {
+          visible: index === panel.selectedIndex
+          anchors.fill: parent
+          radius: parent.radius
+          color: panel.look.selectionFill || Util.alpha(panel.look.accent, 0.10)
+        }
+
+        Rectangle {
+          visible: index === panel.selectedIndex
+          width: panel.px(3)
+          anchors.left: parent.left
+          anchors.top: parent.top
+          anchors.bottom: parent.bottom
+          anchors.topMargin: panel.px(6)
+          anchors.bottomMargin: panel.px(6)
+          radius: width / 2
+          color: panel.look.accent
+        }
 
         Text {
           id: actionIcon
@@ -89,8 +117,8 @@ Rectangle {
           horizontalAlignment: Text.AlignHCenter
           textFormat: Text.PlainText
           text: modelData.icon || ""
-          color: panel.look.foreground
-          opacity: 0.75
+          color: index === panel.selectedIndex ? panel.look.accent : panel.look.foreground
+          opacity: index === panel.selectedIndex ? 1 : 0.75
           font.family: modelData.icon === "" ? "omarchy" : panel.look.fontFamily
           font.pixelSize: panel.px(13)
         }

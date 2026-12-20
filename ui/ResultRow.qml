@@ -65,6 +65,12 @@ Item {
       color: current ? row.look.selectedBackground : Util.alpha(row.look.foreground, 0.04)
       border.width: current ? Math.max(1, Style.space(2)) : 0
       border.color: row.look.accent
+      Rectangle {
+        visible: current
+        anchors.fill: parent
+        radius: parent.radius
+        color: row.look.selectionFill || Util.alpha(row.look.accent, 0.10)
+      }
       Text {
         anchors.centerIn: parent
         textFormat: Text.PlainText
@@ -85,7 +91,14 @@ Item {
       radius: Style.cornerRadius
       color: row.selected ? row.look.selectedBackground : Util.alpha(row.look.foreground, 0.04)
       border.width: 1
-      border.color: Util.alpha(row.look.foreground, row.selected ? 0 : 0.08)
+      border.color: row.selected ? (row.look.selectionBorder || Util.alpha(row.look.accent, 0.55)) : Util.alpha(row.look.foreground, 0.08)
+
+      Rectangle {
+        visible: row.selected
+        anchors.fill: parent
+        radius: parent.radius
+        color: row.look.selectionFill || Util.alpha(row.look.accent, 0.10)
+      }
 
       Repeater {
         model: row.isCalculator ? [
@@ -182,8 +195,36 @@ Item {
     visible: !row.isSection && !row.isCalculator && !row.isGrid
     anchors.fill: parent
     radius: Style.cornerRadius
-    color: row.selected ? row.look.selectedBackground : "transparent"
+    color: "transparent"
+    border.width: row.selected ? 1 : 0
+    border.color: row.look.selectionBorder || Util.alpha(row.look.accent, 0.55)
     opacity: row.disabled ? 0.45 : 1
+
+    Rectangle {
+      visible: row.selected
+      anchors.fill: parent
+      radius: parent.radius
+      color: row.look.selectedBackground
+    }
+
+    Rectangle {
+      visible: row.selected
+      anchors.fill: parent
+      radius: parent.radius
+      color: row.look.selectionFill || Util.alpha(row.look.accent, 0.10)
+    }
+
+    Rectangle {
+      visible: row.selected
+      width: row.px(3)
+      anchors.left: parent.left
+      anchors.top: parent.top
+      anchors.bottom: parent.bottom
+      anchors.topMargin: row.px(7)
+      anchors.bottomMargin: row.px(7)
+      radius: width / 2
+      color: row.look.accent
+    }
 
     Item {
       id: iconBox
@@ -274,7 +315,7 @@ Item {
         textFormat: Text.PlainText
         text: row.typeLabel
         color: row.look.foreground
-        opacity: 0.45
+        opacity: row.selected ? 0.65 : 0.45
         font.family: row.look.fontFamily
         font.pixelSize: Math.round(Style.font.bodySmall * row.zoom)
       }
@@ -305,7 +346,7 @@ Item {
         text: row.subtitle
         visible: text.length > 0
         color: row.look.foreground
-        opacity: 0.5
+        opacity: row.selected ? 0.72 : 0.5
         font.family: row.look.fontFamily
         font.pixelSize: Math.round(Style.font.body * row.zoom)
         anchors.baseline: titleText.baseline

@@ -87,6 +87,15 @@ Rectangle {
             color: danger ? Util.alpha(alert.danger, 0.85)
               : modelData.primary ? alert.look.selectedBackground
               : Util.alpha(alert.look.foreground, 0.08)
+            border.width: modelData.primary ? 1 : 0
+            border.color: modelData.primary ? (alert.look.selectionBorder || Util.alpha(alert.look.accent, 0.55)) : "transparent"
+
+            Rectangle {
+              visible: modelData.primary && !danger
+              anchors.fill: parent
+              radius: parent.radius
+              color: alert.look.selectionFill || Util.alpha(alert.look.accent, 0.10)
+            }
 
             Row {
               anchors.centerIn: parent
